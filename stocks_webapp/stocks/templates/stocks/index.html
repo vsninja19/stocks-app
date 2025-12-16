@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Stock MACD Analyzer</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+            background: #f8f9fa;
+            min-height: 100vh;
+            color: #333;
+        }
+        .container { 
+            max-width: 1200px; 
+            margin: 20px auto; 
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            overflow: hidden;
+        }
+        .error { color: #e74c3c; margin: 20px; font-weight: 500; }
+        .loading { color: #7f8c8d; margin: 20px; }
+        .stock-list { 
+            height: 400px;
+            overflow-y: auto;
+            background: white;
+        }
+        .suggested-list {
+            height: 400px;
+            overflow-y: auto;
+            background: white;
+        }
+        .portfolio-list {
+            height: 400px;
+            overflow-y: auto;
+            background: white;
+        }
+        .portfolio-section {
+            margin: 20px;
+        }
+        .buy-sell-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 6px;
+            opacity: 0.7;
+            transition: opacity 0.2s;
+        }
+        .buy-sell-controls:hover {
+            opacity: 1;
+        }
+        .buy-sell-controls input {
+            width: 40px;
+            padding: 2px 4px;
+            border: 1px solid #ddd;
+            border-radius: 3px;
+            text-align: center;
+            font-size: 11px;
+        }
+        .buy-sell-controls button {
+            padding: 2px 6px;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 10px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .buy-sell-controls button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .buy-btn { background: #28a745; color: white; }
+        .sell-btn { background: #dc3545; color: white; }
+        .reset-btn { background: #6c757d; color: white; }
+        .trade-preview {
+            font-size: 9px;
+            color: #888;
+            margin-left: 8px;
+        }
+        .sell-indicator {
+            font-size: 8px;
+            padding: 1px 4px;
+            border-radius: 8px;
+            font-weight: 500;
+            margin-left: 4px;
+        }
+        .sell-strong { background: #dc3545; color: white; }
+        .sell-weak { background: #fd7e14; color: white; }
+        .hold-signal { background: #ffc107; color: #212529; }
+        .backtest-live {
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        .backtest-status {
+            font-size: 16px;
+            font-weight: 600;
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+        }
+        .backtest-status.running { background: #cce5ff; color: #004085; }
+        .backtest-status.complete { background: #d4edda; color: #155724; }
+        .backtest-status.error { background: #f8d7da; color: #721c24; }
+        .backtest-progress {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 10px;
+        }
+        .trade-entry {
+            padding: 8px 12px;
+            margin: 2px 0;
+            border-radius: 4px;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+        .trade-buy { background: #d4edda; border-left: 4px solid #28a745; }
+        .trade-sell { background: #f8d7da; border-left: 4px solid #dc3545; }
+        .trade-swap { background: #cce5ff; border-left: 4px solid #007bff; }
+        .summary { background: #e2e3e5; border-left: 4px solid #6c757d; font-weight: 600; }
+        .final { background: #fff3cd; border-left: 4px solid #ffc107; font-weight: 600; }
+        .suggested-section, .top-movers-section {
+            margin: 20px;
+        }
+        .section-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #2c3e50;
+            margin-bottom: 12px;
+            padding: 12px 20px;
+            background: linear-gradient(90deg, #f8f9fa 0%, #e9ecef 100%);
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        .signal-strength {
+            font-size: 12px;
+            color: #666;
+            margin-top: 2px;
+        }
+        .signal-values {
+            font-size: 11px;
+            color: #555;
+            margin-top: 4px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .signal-badge {
+            padding: 2px 6px;
+            border-radius: 10px;
+            font-weight: 500;
+            font-size: 10px;
+        }
+        .signal-buy { background: #d4edda; color: #155724; }
+        .signal-sell { background: #f8d7da; color: #721c24; }
+        .signal-neutral { background: #e2e3e5; color: #383d41; }
+        .signal-oversold { background: #cce5ff; color: #004085; }
+        .signal-overbought { background: #ffe6cc; color: #cc4400; }
+        .signal-score {
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 8px;
+            font-size: 11px;
+        }
+        .score-strong-buy { background: #0d7377; color: white; }     /* 65-75: Dark teal */
+        .score-buy { background: #14a085; color: white; }           /* 55-65: Teal */
+        .score-hold { background: #ffc107; color: #212529; }        /* 45-55: Yellow */
+        .score-sell { background: #fd7e14; color: white; }          /* 35-45: Orange */
+        .score-strong-sell { background: #dc3545; color: white; }   /* 25-35: Red */
+        .stock-item { 
+            padding: 16px 20px;
+            border-bottom: 1px solid #f1f3f4;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.2s ease;
+        }
+        .stock-item:hover { 
+            background: linear-gradient(90deg, #f8f9fa 0%, #e9ecef 100%);
+            transform: translateX(4px);
+        }
+        .stock-item.selected { 
+            background: linear-gradient(90deg, #e3f2fd 0%, #bbdefb 100%);
+            border-left: 4px solid #2196f3;
+        }
+        .stock-ticker { 
+            font-weight: 600;
+            font-size: 18px;
+            color: #2c3e50;
+        }
+        .stock-price { 
+            color: #34495e;
+            font-size: 14px;
+            margin-top: 2px;
+        }
+        .stock-change {
+            font-weight: 600;
+            font-size: 16px;
+            padding: 4px 12px;
+            border-radius: 20px;
+        }
+        .stock-change.positive { 
+            color: white;
+            background: linear-gradient(135deg, #27ae60, #2ecc71);
+        }
+        .stock-change.negative { 
+            color: white;
+            background: linear-gradient(135deg, #e74c3c, #c0392b);
+        }
+        .controls { 
+            padding: 20px;
+            background: linear-gradient(90deg, #f8f9fa 0%, #e9ecef 100%);
+            border-bottom: 1px solid #dee2e6;
+        }
+        .controls select { 
+            padding: 12px 16px;
+            border: 2px solid #e9ecef;
+            border-radius: 10px;
+            background: white;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .controls select:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+        .search-box { 
+            padding: 20px;
+            background: white;
+            border-bottom: 1px solid #e9ecef;
+        }
+        .search-box input { 
+            width: 100%;
+            padding: 16px 20px;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 16px;
+            background: white;
+            transition: all 0.2s ease;
+        }
+        .search-box input:focus {
+            outline: none;
+            border-color: #007bff;
+            box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.1);
+        }
+        .search-box input::placeholder {
+            color: #7f8c8d;
+        }
+        .back-btn { 
+            padding: 12px 24px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 20px;
+            font-weight: 600;
+            font-size: 14px;
+            transition: all 0.2s ease;
+        }
+        .back-btn:hover { 
+            background: #0056b3;
+        }
+        .stock-view, .chart-view { display: none; }
+        .stock-view.active, .chart-view.active { display: block; }
+        .controls label {
+            font-weight: 600;
+            color: #2c3e50;
+            margin-right: 12px;
+        }
+        #interactiveChartContainer {
+            margin: 20px;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1);
+            background: white;
+            position: relative;
+        }
+        
+        .plotly-graph-div {
+            border-radius: 15px;
+        }
+        
+        /* Custom styling for Plotly modebar */
+        .modebar {
+            background: rgba(255, 255, 255, 0.9) !important;
+            border-radius: 8px !important;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1) !important;
+        }
+        .stock-details {
+            margin: 20px;
+            padding: 20px;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+        }
+        .stock-details h3 {
+            color: #2c3e50;
+            margin-bottom: 15px;
+            font-size: 20px;
+        }
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        .detail-card {
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #007bff;
+        }
+        .detail-label {
+            font-size: 12px;
+            color: #666;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        .detail-value {
+            font-size: 16px;
+            font-weight: 600;
+            color: #2c3e50;
+            margin-top: 4px;
+        }
+        .detail-positive { border-left-color: #28a745; }
+        .detail-negative { border-left-color: #dc3545; }
+        .detail-neutral { border-left-color: #ffc107; }
+        .section-header {
+            grid-column: 1 / -1;
+            font-size: 18px;
+            font-weight: 700;
+            color: #2c3e50;
+            margin: 20px 0 10px 0;
+            padding: 10px 0;
+            border-bottom: 2px solid #007bff;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="stock-view active">
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="Search any stock ticker (e.g. CBA, BHP, AAPL)...">
+            </div>
+            <div class="top-movers-section">
+                <h3 class="section-title">Top 15 Stocks with Signal Values</h3>
+                <div class="stock-list" id="stockList">
+                    <div class="loading">Loading stocks...</div>
+                </div>
+            </div>
+            <div class="suggested-section">
+                <h3 class="section-title">Top Signal Scores <span id="suggestedCount"></span> 
+                    <button id="refreshBtn" onclick="refreshSignalScores()" style="float: right; padding: 4px 8px; font-size: 12px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Refresh</button>
+                </h3>
+                <div class="suggested-list" id="suggestedList">
+                    <div class="loading">Loading suggestions...</div>
+                </div>
+            </div>
+            <div class="portfolio-section">
+                <h3 class="section-title">Portfolio <span id="portfolioValue"></span>
+                    <button class="reset-btn" onclick="resetPortfolio()" style="float: right; padding: 4px 8px; font-size: 12px; border: none; border-radius: 4px; cursor: pointer; margin-left: 8px;">Reset</button>
+                    <button class="reset-btn" onclick="runBacktest()" style="float: right; padding: 4px 8px; font-size: 12px; border: none; border-radius: 4px; cursor: pointer; background: #007bff;">Backtest</button>
+                </h3>
+                <div class="portfolio-list" id="portfolioList">
+                    <div class="loading">Loading portfolio...</div>
+                </div>
+            </div>
+            <div class="backtest-section" id="backtestSection" style="display: none;">
+                <h3 class="section-title">Backtest Results</h3>
+                <div class="backtest-results" id="backtestResults"></div>
+            </div>
+        </div>
+        
+        <div class="chart-view">
+            <button class="back-btn" onclick="showStockList()">← Back to Stocks</button>
+            
+            <div id="stockDetails" class="stock-details">
+                <h3 id="stockTitle">Stock Analysis</h3>
+                <div class="details-grid" id="detailsGrid">
+                    <!-- Stock details will be populated here -->
+                </div>
+            </div>
+            
+            <div class="controls">
+                <label>Duration:</label>
+                <select id="period">
+                    <option value="3mo">3 Months</option>
+                    <option value="6mo">6 Months</option>
+                    <option value="1y" selected>1 Year</option>
+                    <option value="2y">2 Years</option>
+                </select>
+            </div>
+            <div id="loading" class="loading" style="display: none;">Loading chart...</div>
+            <div id="error" class="error"></div>
+            <div id="interactiveChartContainer" style="width: 100%; height: 700px; margin-bottom: 20px;"></div>
+        </div>
+    </div>
+
+    <script>
+        let selectedTicker = null;
+        let allStocks = [];
+        let topMoversCache = null;
+        
+        let progressInterval = null;
+        let tradeCooldowns = new Set();
+        
+        function loadSuggestedBuys(forceRefresh = false) {
+            const url = forceRefresh ? '/suggested-buys/?refresh=true' : '/suggested-buys/';
+            
+            if (forceRefresh) {
+                // Start progress monitoring only for refresh
+                startProgressMonitoring();
+            }
+            
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    if (forceRefresh) {
+                        stopProgressMonitoring();
+                    }
+                    if (data.error) {
+                        document.getElementById('suggestedList').innerHTML = '<div class="error">Error loading suggestions</div>';
+                    } else {
+                        displaySuggestedBuys(data.suggested_buys);
+                    }
+                })
+                .catch(err => {
+                    if (forceRefresh) {
+                        stopProgressMonitoring();
+                    }
+                    document.getElementById('suggestedList').innerHTML = '<div class="error">Error loading suggestions</div>';
+                });
+        }
+        
+        function refreshSignalScores() {
+            document.getElementById('refreshBtn').disabled = true;
+            document.getElementById('refreshBtn').textContent = 'Refreshing...';
+            
+            loadSuggestedBuys(true);
+            
+            setTimeout(() => {
+                document.getElementById('refreshBtn').disabled = false;
+                document.getElementById('refreshBtn').textContent = 'Refresh';
+            }, 2000);
+        }
+        
+        function startProgressMonitoring() {
+            document.getElementById('suggestedList').innerHTML = '<div class="loading" id="progressLoader">Analyzing stocks... (0/0)</div>';
+            
+            progressInterval = setInterval(() => {
+                fetch('/analysis-progress/')
+                    .then(response => response.json())
+                    .then(data => {
+                        const loader = document.getElementById('progressLoader');
+                        if (loader) {
+                            if (data.status === 'analyzing') {
+                                loader.textContent = `Analyzing stocks... (${data.current}/${data.total})`;
+                            } else if (data.status === 'complete') {
+                                loader.textContent = 'Analysis complete, loading results...';
+                                stopProgressMonitoring();
+                            }
+                        }
+                    })
+                    .catch(() => {});
+            }, 500);
+        }
+        
+        function stopProgressMonitoring() {
+            if (progressInterval) {
+                clearInterval(progressInterval);
+                progressInterval = null;
+            }
+        }
+        
+        function displaySuggestedBuys(stocks) {
+            const suggestedList = document.getElementById('suggestedList');
+            const suggestedCount = document.getElementById('suggestedCount');
+            
+            suggestedCount.textContent = `(${stocks.length})`;
+            
+            if (stocks.length === 0) {
+                suggestedList.innerHTML = '<div style="padding: 20px; text-align: center; color: #7f8c8d;">No MACD buy signals found</div>';
+                return;
+            }
+            
+            let html = '';
+            stocks.forEach(stock => {
+                const changeClass = stock.change >= 0 ? 'positive' : 'negative';
+                const changeSign = stock.change >= 0 ? '+' : '';
+                // Generate signal values display
+                let signalHtml = '';
+                if (stock.macd_signal || stock.rsi_signal || stock.rsi_value || stock.signal_score) {
+                    signalHtml = '<div class="signal-values">';
+                    
+                    if (stock.macd_signal) {
+                        const macdClass = stock.macd_signal === 'BUY' ? 'signal-buy' : 
+                                         stock.macd_signal === 'SELL' ? 'signal-sell' : 'signal-neutral';
+                        signalHtml += `<span class="signal-badge ${macdClass}">MACD: ${stock.macd_signal}</span>`;
+                    }
+                    
+                    if (stock.rsi_signal && stock.rsi_signal !== 'NEUTRAL') {
+                        const rsiClass = stock.rsi_signal === 'OVERSOLD' ? 'signal-oversold' : 'signal-overbought';
+                        signalHtml += `<span class="signal-badge ${rsiClass}">RSI: ${stock.rsi_signal}</span>`;
+                    } else if (stock.rsi_value) {
+                        signalHtml += `<span class="signal-badge signal-neutral">RSI: ${stock.rsi_value}</span>`;
+                    }
+                    
+                    if (stock.signal_score) {
+                        let scoreClass = 'score-hold';
+                        if (stock.signal_score >= 65) scoreClass = 'score-strong-buy';
+                        else if (stock.signal_score >= 55) scoreClass = 'score-buy';
+                        else if (stock.signal_score >= 45) scoreClass = 'score-hold';
+                        else if (stock.signal_score >= 35) scoreClass = 'score-sell';
+                        else scoreClass = 'score-strong-sell';
+                        signalHtml += `<span class="signal-score ${scoreClass}">${stock.signal_score}</span>`;
+                    }
+                    
+                    signalHtml += '</div>';
+                }
+                
+                html += `
+                    <div class="stock-item" onclick="selectStock('${stock.ticker}.AX')">
+                        <div>
+                            <div class="stock-ticker">${stock.ticker}</div>
+                            <div class="stock-price">$${stock.price}</div>
+                            ${signalHtml}
+                            <div class="buy-sell-controls">
+                                <input type="number" id="qty-${stock.ticker}" placeholder="1" min="1" value="1" onclick="event.stopPropagation()" oninput="event.stopPropagation(); updateTradePreview('${stock.ticker}', 'suggested')">
+                                <button class="buy-btn" onclick="event.stopPropagation(); buyStock('${stock.ticker}')">Buy</button>
+                                <span class="trade-preview" id="preview-suggested-${stock.ticker}"></span>
+                            </div>
+                        </div>
+                        <div class="stock-change ${changeClass}">${changeSign}${stock.change}%</div>
+                    </div>
+                `;
+            });
+            suggestedList.innerHTML = html;
+        }
+        
+        function loadStockList(searchTerm = '') {
+            if (searchTerm) {
+                const url = `/stocks/?search=${encodeURIComponent(searchTerm)}`;
+                fetch(url)
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.error) {
+                            document.getElementById('stockList').innerHTML = '<div class="error">Error loading stocks</div>';
+                        } else {
+                            allStocks = data.stocks;
+                            displayStocks(allStocks);
+                        }
+                    })
+                    .catch(err => {
+                        document.getElementById('stockList').innerHTML = '<div class="error">Error loading stocks</div>';
+                    });
+            } else if (topMoversCache) {
+                allStocks = topMoversCache;
+                displayStocks(allStocks);
+            } else {
+                fetch('/stocks/')
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.error) {
+                            document.getElementById('stockList').innerHTML = '<div class="error">Error loading stocks</div>';
+                        } else {
+                            topMoversCache = data.stocks;
+                            allStocks = data.stocks;
+                            displayStocks(allStocks);
+                        }
+                    })
+                    .catch(err => {
+                        document.getElementById('stockList').innerHTML = '<div class="error">Error loading stocks</div>';
+                    });
+            }
+        }
+        
+        function displayStocks(stocks) {
+            const stockList = document.getElementById('stockList');
+            let html = '';
+            stocks.forEach(stock => {
+                const changeClass = stock.change >= 0 ? 'positive' : 'negative';
+                const changeSign = stock.change >= 0 ? '+' : '';
+                
+                // Generate signal values display
+                let signalHtml = '';
+                if (stock.macd_signal || stock.rsi_signal || stock.signal_score) {
+                    signalHtml = '<div class="signal-values">';
+                    
+                    if (stock.macd_signal) {
+                        const macdClass = stock.macd_signal === 'BUY' ? 'signal-buy' : 
+                                         stock.macd_signal === 'SELL' ? 'signal-sell' : 'signal-neutral';
+                        signalHtml += `<span class="signal-badge ${macdClass}">MACD: ${stock.macd_signal}</span>`;
+                    }
+                    
+                    if (stock.rsi_signal && stock.rsi_signal !== 'NEUTRAL') {
+                        const rsiClass = stock.rsi_signal === 'OVERSOLD' ? 'signal-oversold' : 'signal-overbought';
+                        signalHtml += `<span class="signal-badge ${rsiClass}">RSI: ${stock.rsi_signal}</span>`;
+                    }
+                    
+                    if (stock.rsi_value) {
+                        signalHtml += `<span class="signal-badge signal-neutral">RSI: ${stock.rsi_value}</span>`;
+                    }
+                    
+                    if (stock.signal_score) {
+                        let scoreClass = 'score-hold';
+                        if (stock.signal_score >= 65) scoreClass = 'score-strong-buy';
+                        else if (stock.signal_score >= 55) scoreClass = 'score-buy';
+                        else if (stock.signal_score >= 45) scoreClass = 'score-hold';
+                        else if (stock.signal_score >= 35) scoreClass = 'score-sell';
+                        else scoreClass = 'score-strong-sell';
+                        signalHtml += `<span class="signal-score ${scoreClass}">${stock.signal_score}</span>`;
+                    }
+                    
+                    signalHtml += '</div>';
+                }
+                
+                html += `
+                    <div class="stock-item" onclick="selectStock('${stock.ticker}.AX')">
+                        <div>
+                            <div class="stock-ticker">${stock.ticker}</div>
+                            <div class="stock-price">$${stock.price}</div>
+                            ${signalHtml}
+                            <div class="buy-sell-controls">
+                                <input type="number" id="qty-top-${stock.ticker}" placeholder="1" min="1" value="1" onclick="event.stopPropagation()" oninput="event.stopPropagation(); updateTradePreview('${stock.ticker}', 'top')">
+                                <button class="buy-btn" onclick="event.stopPropagation(); buyStockFromList('${stock.ticker}', 'top')">Buy</button>
+                                <span class="trade-preview" id="preview-top-${stock.ticker}"></span>
+                            </div>
+                        </div>
+                        <div class="stock-change ${changeClass}">${changeSign}${stock.change}%</div>
+                    </div>
+                `;
+            });
+            stockList.innerHTML = html;
+        }
+        
+        let currentStockData = null;
+        
+        function selectStock(ticker, stockData = null) {
+            selectedTicker = ticker;
+            currentStockData = stockData;
+            showChartView();
+            loadChart();
+            loadStockDetails(ticker);
+        }
+        
+        function loadStockDetails(ticker) {
+            const title = document.getElementById('stockTitle');
+            const grid = document.getElementById('detailsGrid');
+            
+            console.log('Loading stock details for:', ticker);
+            title.textContent = `${ticker.replace('.AX', '')} - Loading Analysis...`;
+            grid.innerHTML = '<div class="detail-card"><div class="detail-label">Status</div><div class="detail-value">Loading comprehensive analysis...</div></div>';
+            
+            fetch(`/stock-details/?ticker=${ticker}`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    if (data.error) {
+                        grid.innerHTML = `<div class="detail-card detail-negative"><div class="detail-label">Error</div><div class="detail-value">${data.error}</div></div>`;
+                        return;
+                    }
+                    displayComprehensiveDetails(data);
+                })
+                .catch(err => {
+                    console.error('Stock details error:', err);
+                    grid.innerHTML = `<div class="detail-card detail-negative"><div class="detail-label">Error</div><div class="detail-value">Failed to load stock details: ${err.message}</div></div>`;
+                });
+        }
+        
+        function displayComprehensiveDetails(data) {
+            console.log('Displaying comprehensive details:', data);
+            const title = document.getElementById('stockTitle');
+            const grid = document.getElementById('detailsGrid');
+            
+            if (!data || !data.technical || !data.company) {
+                grid.innerHTML = '<div class="detail-card detail-negative"><div class="detail-label">Error</div><div class="detail-value">Invalid data received</div></div>';
+                return;
+            }
+            
+            const tech = data.technical;
+            const company = data.company;
+            const analyst = data.analyst || {};
+            
+            title.textContent = `${company.name || data.ticker.replace('.AX', '')} - Comprehensive Analysis`;
+            
+            let html = '';
+            
+            // Company Information Section
+            html += '<div class="section-header">Company Information</div>';
+            
+            html += `<div class="detail-card">
+                <div class="detail-label">Sector</div>
+                <div class="detail-value">${company.sector}</div>
+            </div>`;
+            
+            html += `<div class="detail-card">
+                <div class="detail-label">Industry</div>
+                <div class="detail-value">${company.industry}</div>
+            </div>`;
+            
+            if (company.market_cap > 0) {
+                html += `<div class="detail-card">
+                    <div class="detail-label">Market Cap</div>
+                    <div class="detail-value">$${(company.market_cap / 1e9).toFixed(2)}B</div>
+                </div>`;
+            }
+            
+            if (company.pe_ratio > 0) {
+                html += `<div class="detail-card">
+                    <div class="detail-label">P/E Ratio</div>
+                    <div class="detail-value">${company.pe_ratio.toFixed(2)}</div>
+                </div>`;
+            }
+            
+            if (company.dividend_yield > 0) {
+                html += `<div class="detail-card detail-positive">
+                    <div class="detail-label">Dividend Yield</div>
+                    <div class="detail-value">${(company.dividend_yield * 100).toFixed(2)}%</div>
+                </div>`;
+            }
+            
+            if (company.beta > 0) {
+                const betaClass = company.beta > 1.2 ? 'detail-negative' : company.beta < 0.8 ? 'detail-positive' : 'detail-neutral';
+                html += `<div class="detail-card ${betaClass}">
+                    <div class="detail-label">Beta</div>
+                    <div class="detail-value">${company.beta.toFixed(2)}</div>
+                </div>`;
+            }
+            
+            // Price Information Section
+            html += '<div class="section-header">Price Information</div>';
+            
+            html += `<div class="detail-card">
+                <div class="detail-label">Current Price</div>
+                <div class="detail-value">$${tech.price}</div>
+            </div>`;
+            
+            html += `<div class="detail-card ${tech.change >= 0 ? 'detail-positive' : 'detail-negative'}">
+                <div class="detail-label">Daily Change</div>
+                <div class="detail-value">${tech.change >= 0 ? '+' : ''}${tech.change}%</div>
+            </div>`;
+            
+            if (company['52w_high'] > 0) {
+                html += `<div class="detail-card">
+                    <div class="detail-label">52W High</div>
+                    <div class="detail-value">$${company['52w_high'].toFixed(2)}</div>
+                </div>`;
+            }
+            
+            if (company['52w_low'] > 0) {
+                html += `<div class="detail-card">
+                    <div class="detail-label">52W Low</div>
+                    <div class="detail-value">$${company['52w_low'].toFixed(2)}</div>
+                </div>`;
+            }
+            
+            // Technical Analysis Section
+            html += '<div class="section-header">Technical Analysis</div>';
+            
+            // Composite Score
+            if (tech.signal_score) {
+                let scoreClass = 'detail-neutral';
+                if (tech.signal_score >= 65) scoreClass = 'detail-positive';
+                else if (tech.signal_score < 45) scoreClass = 'detail-negative';
+                
+                html += `<div class="detail-card ${scoreClass}">
+                    <div class="detail-label">Composite Score</div>
+                    <div class="detail-value">${tech.signal_score}/85</div>
+                </div>`;
+            }
+            
+            // MACD
+            html += `<div class="detail-card ${tech.macd_histogram > 0 ? 'detail-positive' : 'detail-negative'}">
+                <div class="detail-label">MACD Histogram</div>
+                <div class="detail-value">${tech.macd_histogram.toFixed(4)}</div>
+            </div>`;
+            
+            // RSI
+            let rsiClass = 'detail-neutral';
+            if (tech.rsi < 30) rsiClass = 'detail-positive';
+            else if (tech.rsi > 70) rsiClass = 'detail-negative';
+            
+            html += `<div class="detail-card ${rsiClass}">
+                <div class="detail-label">RSI (14)</div>
+                <div class="detail-value">${tech.rsi}</div>
+            </div>`;
+            
+            // Stochastic
+            let stochClass = 'detail-neutral';
+            if (tech.stoch_k < 20) stochClass = 'detail-positive';
+            else if (tech.stoch_k > 80) stochClass = 'detail-negative';
+            
+            html += `<div class="detail-card ${stochClass}">
+                <div class="detail-label">Stochastic %K</div>
+                <div class="detail-value">${tech.stoch_k}</div>
+            </div>`;
+            
+            // ADX (Trend Strength)
+            let adxClass = 'detail-neutral';
+            if (tech.adx > 25) adxClass = 'detail-positive';
+            else if (tech.adx < 20) adxClass = 'detail-negative';
+            
+            html += `<div class="detail-card ${adxClass}">
+                <div class="detail-label">ADX (Trend Strength)</div>
+                <div class="detail-value">${tech.adx}</div>
+            </div>`;
+            
+            // CCI
+            let cciClass = 'detail-neutral';
+            if (tech.cci < -100) cciClass = 'detail-positive';
+            else if (tech.cci > 100) cciClass = 'detail-negative';
+            
+            html += `<div class="detail-card ${cciClass}">
+                <div class="detail-label">CCI (14)</div>
+                <div class="detail-value">${tech.cci}</div>
+            </div>`;
+            
+            // Williams %R
+            let willClass = 'detail-neutral';
+            if (tech.williams_r < -80) willClass = 'detail-positive';
+            else if (tech.williams_r > -20) willClass = 'detail-negative';
+            
+            html += `<div class="detail-card ${willClass}">
+                <div class="detail-label">Williams %R</div>
+                <div class="detail-value">${tech.williams_r}</div>
+            </div>`;
+            
+            // Moving Averages Section
+            html += '<div class="section-header">Moving Averages</div>';
+            
+            html += `<div class="detail-card ${tech.price_vs_ema20 > 0 ? 'detail-positive' : 'detail-negative'}">
+                <div class="detail-label">Price vs EMA20</div>
+                <div class="detail-value">${tech.price_vs_ema20 > 0 ? '+' : ''}${tech.price_vs_ema20}%</div>
+            </div>`;
+            
+            html += `<div class="detail-card ${tech.price_vs_ema50 > 0 ? 'detail-positive' : 'detail-negative'}">
+                <div class="detail-label">Price vs EMA50</div>
+                <div class="detail-value">${tech.price_vs_ema50 > 0 ? '+' : ''}${tech.price_vs_ema50}%</div>
+            </div>`;
+            
+            html += `<div class="detail-card ${tech.price_vs_sma200 > 0 ? 'detail-positive' : 'detail-negative'}">
+                <div class="detail-label">Price vs SMA200</div>
+                <div class="detail-value">${tech.price_vs_sma200 > 0 ? '+' : ''}${tech.price_vs_sma200}%</div>
+            </div>`;
+            
+            // Bollinger Bands
+            html += `<div class="detail-card">
+                <div class="detail-label">BB Position</div>
+                <div class="detail-value">${tech.bb_position}%</div>
+            </div>`;
+            
+            // Volume Analysis Section
+            html += '<div class="section-header">Volume Analysis</div>';
+            
+            html += `<div class="detail-card">
+                <div class="detail-label">Volume</div>
+                <div class="detail-value">${tech.volume.toLocaleString()}</div>
+            </div>`;
+            
+            html += `<div class="detail-card ${tech.volume_ratio > 1.2 ? 'detail-positive' : 'detail-neutral'}">
+                <div class="detail-label">Volume Ratio (20d)</div>
+                <div class="detail-value">${tech.volume_ratio}x</div>
+            </div>`;
+            
+            // Momentum Section
+            html += '<div class="section-header">Momentum</div>';
+            
+            html += `<div class="detail-card ${tech.momentum_5d > 0 ? 'detail-positive' : 'detail-negative'}">
+                <div class="detail-label">5-Day Momentum</div>
+                <div class="detail-value">${tech.momentum_5d > 0 ? '+' : ''}${tech.momentum_5d}%</div>
+            </div>`;
+            
+            html += `<div class="detail-card ${tech.momentum_20d > 0 ? 'detail-positive' : 'detail-negative'}">
+                <div class="detail-label">20-Day Momentum</div>
+                <div class="detail-value">${tech.momentum_20d > 0 ? '+' : ''}${tech.momentum_20d}%</div>
+            </div>`;
+            
+            // Analyst Information Section
+            if (analyst && (analyst.consensus !== 'N/A' || analyst.analyst_count > 0)) {
+                html += '<div class="section-header">Analyst Information</div>';
+                
+                if (analyst.consensus !== 'N/A') {
+                    let consensusClass = 'detail-neutral';
+                    if (analyst.consensus.includes('BUY')) consensusClass = 'detail-positive';
+                    else if (analyst.consensus.includes('SELL')) consensusClass = 'detail-negative';
+                    
+                    html += `<div class="detail-card ${consensusClass}">
+                        <div class="detail-label">Analyst Consensus</div>
+                        <div class="detail-value">${analyst.consensus}</div>
+                    </div>`;
+                }
+                
+                if (analyst.analyst_count > 0) {
+                    html += `<div class="detail-card">
+                        <div class="detail-label">Analyst Coverage</div>
+                        <div class="detail-value">${analyst.analyst_count} analysts</div>
+                    </div>`;
+                }
+                
+                if (analyst.price_targets && analyst.price_targets.mean) {
+                    const targetClass = analyst.price_targets.mean > tech.price ? 'detail-positive' : 'detail-negative';
+                    html += `<div class="detail-card ${targetClass}">
+                        <div class="detail-label">Price Target (Mean)</div>
+                        <div class="detail-value">$${analyst.price_targets.mean}</div>
+                    </div>`;
+                }
+                
+                if (analyst.price_targets && analyst.price_targets.high) {
+                    html += `<div class="detail-card">
+                        <div class="detail-label">Price Target (High)</div>
+                        <div class="detail-value">$${analyst.price_targets.high}</div>
+                    </div>`;
+                }
+                
+                if (analyst.price_targets && analyst.price_targets.low) {
+                    html += `<div class="detail-card">
+                        <div class="detail-label">Price Target (Low)</div>
+                        <div class="detail-value">$${analyst.price_targets.low}</div>
+                    </div>`;
+                }
+            }
+            
+            grid.innerHTML = html;
+        }
+        
+        function showStockList() {
+            document.querySelector('.stock-view').classList.add('active');
+            document.querySelector('.chart-view').classList.remove('active');
+            document.getElementById('searchInput').value = '';
+            loadStockList();
+            loadSuggestedBuys();
+        }
+        
+        function showChartView() {
+            document.querySelector('.stock-view').classList.remove('active');
+            document.querySelector('.chart-view').classList.add('active');
+        }
+        
+        function searchStocks() {
+            const searchTerm = document.getElementById('searchInput').value;
+            if (searchTerm.length > 0) {
+                loadStockList(searchTerm);
+            } else {
+                loadStockList();
+            }
+        }
+        
+        function loadChart() {
+            if (!selectedTicker) return;
+            
+            const period = document.getElementById('period').value;
+            const loading = document.getElementById('loading');
+            const error = document.getElementById('error');
+            
+            loading.style.display = 'block';
+            error.textContent = '';
+            
+            fetch(`/interactive-chart/?ticker=${selectedTicker}&period=${period}`)
+                .then(response => response.json())
+                .then(data => {
+                    loading.style.display = 'none';
+                    if (data.error) {
+                        error.textContent = data.error;
+                    } else {
+                        createInteractiveChart(data.chart_html);
+                    }
+                })
+                .catch(err => {
+                    loading.style.display = 'none';
+                    error.textContent = 'Error loading chart: ' + err.message;
+                });
+        }
+        
+        function createInteractiveChart(chartJson) {
+            const container = document.getElementById('interactiveChartContainer');
+            const chartData = JSON.parse(chartJson);
+            
+            // Configure Plotly with responsive layout and enhanced features
+            const config = {
+                responsive: true,
+                displayModeBar: true,
+                displaylogo: false,
+                modeBarButtonsToRemove: ['pan2d', 'select2d', 'lasso2d', 'autoScale2d'],
+                modeBarButtonsToAdd: [
+                    {
+                        name: 'Reset View',
+                        icon: Plotly.Icons.home,
+                        click: function(gd) {
+                            Plotly.relayout(gd, {
+                                'xaxis.autorange': true,
+                                'yaxis.autorange': true
+                            });
+                        }
+                    }
+                ]
+            };
+            
+            // Plot the chart with enhanced interactivity
+            Plotly.newPlot(container, chartData.data, chartData.layout, config)
+                .then(function(gd) {
+                    // Add double-click to reset zoom
+                    gd.on('plotly_doubleclick', function() {
+                        Plotly.relayout(gd, {
+                            'xaxis.autorange': true,
+                            'yaxis.autorange': true,
+                            'xaxis2.autorange': true,
+                            'yaxis2.autorange': true
+                        });
+                    });
+                });
+        }
+        
+        function loadPortfolio() {
+            fetch('/portfolio/')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        document.getElementById('portfolioList').innerHTML = '<div class="error">Error loading portfolio</div>';
+                        return;
+                    }
+                    displayPortfolio(data);
+                })
+                .catch(err => {
+                    document.getElementById('portfolioList').innerHTML = '<div class="error">Error loading portfolio</div>';
+                });
+        }
+        
+        function displayPortfolio(data) {
+            const portfolioList = document.getElementById('portfolioList');
+            const portfolioValue = document.getElementById('portfolioValue');
+            
+            portfolioValue.textContent = `(Cash: $${data.cash} | Total: $${data.total_value})`;
+            
+            if (data.positions.length === 0) {
+                portfolioList.innerHTML = '<div style="padding: 20px; text-align: center; color: #7f8c8d;">No positions</div>';
+                return;
+            }
+            
+            let html = '';
+            data.positions.forEach(pos => {
+                const changeClass = pos.change_since_purchase >= 0 ? 'positive' : 'negative';
+                const changeSign = pos.change_since_purchase >= 0 ? '+' : '';
+                
+                let signalHtml = '';
+                let sellIndicator = '';
+                if (pos.signal_score) {
+                    let scoreClass = 'score-hold';
+                    if (pos.signal_score >= 65) scoreClass = 'score-strong-buy';
+                    else if (pos.signal_score >= 55) scoreClass = 'score-buy';
+                    else if (pos.signal_score >= 45) scoreClass = 'score-hold';
+                    else if (pos.signal_score >= 35) scoreClass = 'score-sell';
+                    else scoreClass = 'score-strong-sell';
+                    signalHtml = `<span class="signal-score ${scoreClass}">${pos.signal_score}</span>`;
+                    
+                    // Sell indicator based on sell_signal from backend
+                    if (pos.sell_signal === 'STRONG_SELL') {
+                        sellIndicator = '<span class="sell-indicator sell-strong">STRONG SELL</span>';
+                    } else if (pos.sell_signal === 'WEAK_SELL') {
+                        sellIndicator = '<span class="sell-indicator sell-weak">WEAK SELL</span>';
+                    } else {
+                        sellIndicator = '<span class="sell-indicator hold-signal">HOLD</span>';
+                    }
+                }
+                
+                html += `
+                    <div class="stock-item" onclick="selectStock('${pos.ticker}.AX')">
+                        <div>
+                            <div class="stock-ticker">${pos.ticker} (${pos.quantity} shares)</div>
+                            <div class="stock-price">$${pos.current_price} | Bought: $${pos.purchase_price}</div>
+                            <div class="signal-values">
+                                <span class="signal-badge signal-neutral">Value: $${pos.position_value}</span>
+                                ${signalHtml}
+                            </div>
+                            <div class="buy-sell-controls">
+                                <input type="number" id="qty-${pos.ticker}" placeholder="Qty" min="1" max="${pos.quantity}" value="1" onclick="event.stopPropagation()" oninput="event.stopPropagation(); updateTradePreview('${pos.ticker}', 'portfolio')" title="Max: ${pos.quantity} shares">
+                                <button class="buy-btn" onclick="event.stopPropagation(); buyStock('${pos.ticker}')">Buy</button>
+                                <button class="sell-btn" onclick="event.stopPropagation(); sellStock('${pos.ticker}')">Sell</button>
+                                ${sellIndicator}
+                                <span class="trade-preview" id="preview-${pos.ticker}"></span>
+                            </div>
+                        </div>
+                        <div class="stock-change ${changeClass}">${changeSign}${pos.change_since_purchase}%</div>
+                    </div>
+                `;
+            });
+            portfolioList.innerHTML = html;
+        }
+        
+        function buyStock(ticker) {
+            if (tradeCooldowns.has(ticker)) return;
+            
+            const quantity = document.getElementById(`qty-${ticker}`).value;
+            if (!quantity || quantity <= 0) {
+                alert('Please enter a valid quantity');
+                return;
+            }
+            
+            tradeCooldowns.add(ticker);
+            const btn = document.querySelector(`button[onclick*="buyStock('${ticker}')"]`);
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Buying...';
+            }
+            
+            fetch('/buy-stock/', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ticker: ticker, quantity: parseInt(quantity)})
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                } else {
+                    alert('Purchase successful!');
+                    loadPortfolio();
+                }
+            })
+            .catch(err => alert('Error: ' + err.message))
+            .finally(() => {
+                setTimeout(() => {
+                    tradeCooldowns.delete(ticker);
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.textContent = 'Buy';
+                    }
+                }, 2000);
+            });
+        }
+        
+        function sellStock(ticker) {
+            if (tradeCooldowns.has(ticker + '_sell')) return;
+            
+            const quantity = document.getElementById(`qty-${ticker}`).value;
+            console.log(`Selling ${ticker}: quantity input value = '${quantity}'`);
+            
+            if (!quantity || quantity <= 0) {
+                alert('Please enter a valid quantity');
+                return;
+            }
+            
+            const parsedQuantity = parseInt(quantity);
+            console.log(`Parsed quantity: ${parsedQuantity}`);
+            
+            if (isNaN(parsedQuantity) || parsedQuantity <= 0) {
+                alert('Please enter a valid positive number');
+                return;
+            }
+            
+            tradeCooldowns.add(ticker + '_sell');
+            const btn = document.querySelector(`button[onclick*="sellStock('${ticker}')"]`);
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Selling...';
+            }
+            
+            const requestData = {ticker: ticker, quantity: parsedQuantity};
+            console.log('Sending sell request:', requestData);
+            
+            fetch('/sell-stock/', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(requestData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                console.log('Sell response:', data);
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                } else {
+                    const soldQty = data.sold_quantity || parsedQuantity;
+                    const soldTicker = data.sold_ticker || ticker;
+                    alert(`Sale successful! Sold ${soldQty} shares of ${soldTicker}. Remaining cash: $${data.remaining_cash}`);
+                    loadPortfolio();
+                }
+            })
+            .catch(err => {
+                console.error('Sell error:', err);
+                alert('Error: ' + err.message);
+            })
+            .finally(() => {
+                setTimeout(() => {
+                    tradeCooldowns.delete(ticker + '_sell');
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.textContent = 'Sell';
+                    }
+                }, 2000);
+            });
+        }
+        
+        function buyStockFromList(ticker, listType) {
+            const cooldownKey = ticker + '_' + listType;
+            if (tradeCooldowns.has(cooldownKey)) return;
+            
+            const quantity = document.getElementById(`qty-${listType}-${ticker}`).value;
+            if (!quantity || quantity <= 0) {
+                alert('Please enter a valid quantity');
+                return;
+            }
+            
+            tradeCooldowns.add(cooldownKey);
+            const btn = document.querySelector(`button[onclick*="buyStockFromList('${ticker}', '${listType}')"]`);
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Buying...';
+            }
+            
+            fetch('/buy-stock/', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ticker: ticker, quantity: parseInt(quantity)})
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                } else {
+                    alert('Purchase successful!');
+                    loadPortfolio();
+                }
+            })
+            .catch(err => alert('Error: ' + err.message))
+            .finally(() => {
+                setTimeout(() => {
+                    tradeCooldowns.delete(cooldownKey);
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.textContent = 'Buy';
+                    }
+                }, 2000);
+            });
+        }
+        
+        function resetPortfolio() {
+            if (!confirm('Reset portfolio to $10,000 cash? This will delete all positions.')) return;
+            
+            fetch('/reset-portfolio/', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'}
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                } else {
+                    alert('Portfolio reset successfully!');
+                    loadPortfolio();
+                }
+            })
+            .catch(err => alert('Error: ' + err.message));
+        }
+        
+        function updateTradePreview(ticker, listType) {
+            const qtyInput = document.getElementById(`qty-${listType === 'portfolio' ? '' : listType + '-'}${ticker}`);
+            const previewDiv = document.getElementById(`preview-${listType === 'suggested' ? 'suggested-' : listType === 'top' ? 'top-' : ''}${ticker}`);
+            
+            if (!qtyInput || !previewDiv) return;
+            
+            const quantity = parseInt(qtyInput.value) || 0;
+            if (quantity <= 0) {
+                previewDiv.innerHTML = '';
+                return;
+            }
+            
+            fetch(`/trade-preview/?ticker=${ticker}&quantity=${quantity}&action=buy`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        previewDiv.innerHTML = '';
+                    } else {
+                        previewDiv.innerHTML = `Cost: $${data.cost} (@$${data.price_per_share} + $${data.brokerage} fee)`;
+                    }
+                })
+                .catch(() => previewDiv.innerHTML = '');
+        }
+        
+        function runBacktest() {
+            const backtestSection = document.getElementById('backtestSection');
+            const backtestResults = document.getElementById('backtestResults');
+            
+            backtestSection.style.display = 'block';
+            backtestResults.innerHTML = `
+                <div class="backtest-live">
+                    <div class="backtest-status" id="backtestStatus">Initializing backtest...</div>
+                    <div class="backtest-progress" id="backtestProgress"></div>
+                    <div class="backtest-trades" id="backtestTrades" style="height: 300px; overflow-y: auto; background: white; border: 1px solid #e9ecef; border-radius: 8px; margin-top: 10px;"></div>
+                </div>
+            `;
+            
+            const eventSource = new EventSource('/run-backtest/');
+            const tradesDiv = document.getElementById('backtestTrades');
+            const statusDiv = document.getElementById('backtestStatus');
+            const progressDiv = document.getElementById('backtestProgress');
+            
+            eventSource.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    
+                    if (data.type === 'start') {
+                        statusDiv.textContent = data.message;
+                        statusDiv.className = 'backtest-status running';
+                    } else if (data.type === 'progress') {
+                        progressDiv.textContent = data.message;
+                    } else if (data.type === 'trade') {
+                        let tradeClass = 'trade-buy';
+                        let actionText = data.action;
+                        
+                        if (data.action === 'SELL' || data.action === 'SWAP_SELL') {
+                            tradeClass = 'trade-sell';
+                        } else if (data.action === 'SWAP_BUY') {
+                            tradeClass = 'trade-swap';
+                            actionText = 'SWAP → BUY';
+                        } else if (data.action === 'SWAP_SELL') {
+                            actionText = 'SWAP → SELL';
+                        }
+                        
+                        const changeText = data.change ? ` (${data.change > 0 ? '+' : ''}${data.change}%)` : '';
+                        const scoreText = data.score ? ` (Score: ${data.score})` : '';
+                        const reasonText = data.reason ? ` [${data.reason}]` : '';
+                        
+                        tradesDiv.innerHTML += `
+                            <div class="trade-entry ${tradeClass}">
+                                <strong>${actionText} ${data.ticker}</strong> - ${data.quantity} shares @ $${data.price}${changeText}${scoreText}${reasonText}<br>
+                                <small>Cash: $${data.cash.toLocaleString()}</small>
+                            </div>
+                        `;
+                        tradesDiv.scrollTop = tradesDiv.scrollHeight;
+                    } else if (data.type === 'summary') {
+                        tradesDiv.innerHTML += `
+                            <div class="trade-entry summary">
+                                <strong>📊 ${data.date}</strong> - ${data.positions} positions | Portfolio: $${data.portfolio_value.toLocaleString()} | Return: ${data.return > 0 ? '+' : ''}${data.return}%
+                            </div>
+                        `;
+                        tradesDiv.scrollTop = tradesDiv.scrollHeight;
+                    } else if (data.type === 'complete') {
+                        statusDiv.textContent = `Backtest Complete! Return: ${data.total_return > 0 ? '+' : ''}${data.total_return}%`;
+                        statusDiv.className = 'backtest-status complete';
+                        
+                        tradesDiv.innerHTML += `
+                            <div class="trade-entry final">
+                                <strong>🎯 FINAL RESULTS</strong><br>
+                                Start: $${data.start_value.toLocaleString()} → End: $${data.end_value.toLocaleString()}<br>
+                                Total Return: <strong>${data.total_return > 0 ? '+' : ''}${data.total_return}%</strong> | Final Positions: ${data.positions}
+                            </div>
+                        `;
+                        tradesDiv.scrollTop = tradesDiv.scrollHeight;
+                        eventSource.close();
+                    } else if (data.type === 'error') {
+                        statusDiv.textContent = `Error: ${data.message}`;
+                        statusDiv.className = 'backtest-status error';
+                    }
+                } catch (e) {
+                    console.error('Parse error:', e);
+                }
+            };
+            
+            eventSource.onerror = function() {
+                statusDiv.textContent = 'Connection error - backtest stopped';
+                statusDiv.className = 'backtest-status error';
+                eventSource.close();
+            };
+        }
+        
+        function displayBacktestResults(data) {
+            const backtestResults = document.getElementById('backtestResults');
+            
+            const returnClass = data.total_return >= 0 ? 'detail-positive' : 'detail-negative';
+            
+            let html = `
+                <div class="details-grid" style="margin-bottom: 20px;">
+                    <div class="detail-card">
+                        <div class="detail-label">Start Value</div>
+                        <div class="detail-value">$${data.start_value.toLocaleString()}</div>
+                    </div>
+                    <div class="detail-card ${returnClass}">
+                        <div class="detail-label">End Value</div>
+                        <div class="detail-value">$${data.end_value.toLocaleString()}</div>
+                    </div>
+                    <div class="detail-card ${returnClass}">
+                        <div class="detail-label">Total Return</div>
+                        <div class="detail-value">${data.total_return >= 0 ? '+' : ''}${data.total_return}%</div>
+                    </div>
+                    <div class="detail-card">
+                        <div class="detail-label">Total Trades</div>
+                        <div class="detail-value">${data.total_trades}</div>
+                    </div>
+                </div>
+                <h4 style="margin: 15px 0 10px 0; color: #2c3e50;">Recent Trade Log (Last 50 of ${data.full_log_count}):</h4>
+                <div class="trade-log" style="height: 300px; overflow-y: auto; background: white; border: 1px solid #e9ecef; border-radius: 8px;">
+            `;
+            
+            data.trade_log.forEach(log => {
+                let actionClass = '';
+                if (log.action === 'BUY') actionClass = 'detail-positive';
+                else if (log.action === 'SELL') actionClass = 'detail-negative';
+                
+                let details = '';
+                if (log.action === 'BUY') {
+                    details = `${log.quantity} shares @ $${log.price} (Score: ${log.signal_score})`;
+                } else if (log.action === 'SELL') {
+                    details = `${log.quantity} shares @ $${log.price} (${log.reason})`;
+                } else if (log.action === 'PORTFOLIO_VALUE') {
+                    details = `${log.quantity} positions, Value: $${log.portfolio_value.toLocaleString()} (${log.progress || ''})`;
+                } else if (log.action === 'ERROR') {
+                    details = `Error: ${log.error}`;
+                } else {
+                    details = `Cash: $${log.cash.toLocaleString()}`;
+                }
+                
+                html += `
+                    <div class="stock-item" style="padding: 8px 12px;">
+                        <div>
+                            <div style="font-size: 12px; color: #666;">${log.date}</div>
+                            <div style="font-weight: 600; color: #2c3e50;">${log.action} ${log.ticker}</div>
+                            <div style="font-size: 11px; color: #555;">${details}</div>
+                        </div>
+                        <div class="detail-card ${actionClass}" style="padding: 2px 6px; font-size: 10px; margin: 0;">
+                            $${log.cash.toLocaleString()}
+                        </div>
+                    </div>
+                `;
+            });
+            
+            html += '</div>';
+            backtestResults.innerHTML = html;
+        }
+        
+        // Load stock list on page load
+        window.onload = function() {
+            loadStockList();
+            loadSuggestedBuys();
+            loadPortfolio();
+        };
+        
+        // Search functionality
+        document.getElementById('searchInput').addEventListener('input', searchStocks);
+        
+        // Reload chart when period changes
+        document.getElementById('period').addEventListener('change', loadChart);
+    </script>
+</body>
+</html>
